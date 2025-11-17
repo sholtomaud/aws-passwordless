@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cognito Passwordless Authentication</title>
+    <script
+        src="https://cdnjs.cloudflare.com/ajax/libs/amazon-cognito-identity-js/6.3.7/amazon-cognito-identity.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 450px;
+            width: 100%;
+        }
+
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+
+        .alert-error {
+            background: #fee;
+            color: #c33;
+            border: 1px solid #fcc;
+        }
+
+        .alert-success {
+            background: #efe;
+            color: #3c3;
+            border: 1px solid #cfc;
+        }
+
+        .alert-info {
+            background: #eef;
+            color: #33c;
+            border: 1px solid #ccf;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="card">
+            <h1>Passwordless Sign In</h1>
+            <p class="subtitle">Sign in using only your email - no password required!</p>
+
+            <auth-component></auth-component>
+        </div>
+    </div>
+
+    <script>
+        // Configuration - Replace these with your CDK outputs
+        const CONFIG = {
+            region: 'REPLACE_WITH_REGION',
+            userPoolId: 'REPLACE_WITH_USER_POOL_ID',
+            clientId: 'REPLACE_WITH_CLIENT_ID'
+        };
+
+        // Auto-detect config from URL parameters (for easy testing)
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('region')) CONFIG.region = params.get('region');
+        if (params.get('userPoolId')) CONFIG.userPoolId = params.get('userPoolId');
+        if (params.get('clientId')) CONFIG.clientId = params.get('clientId');
+
+        class AuthComponent extends HTMLElement {
+            constructor() {
+                super();
+                this.currentSession = null;
+            }
+
+            connectedCallback() {
+                this.render();
+                this.checkSession();
+            }
+
+            render() {
+                this.innerHTML = `
+                    <div id="authContainer">
+                        <div id="signInView">
+                            <email-input></email-input>
+                        </div>
+                        <div id="verifyView" class="hidden">
+                            <otp-verify></otp-verify>
+                        </div>
+                        <div id="dashboardView" class="hidden">
+                            <user-dashboard></user-dashboard>
+                        </div>
+                    </div>
+                `;
+            }
+
+            checkSession() {
+                const poolData = {
+                    UserPoolId: CONFIG.userPoolId,
+                    ClientId: CONFIG.clientId
+                };
+                const userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
+                const cognitoUser = userPool.getCurrentUser();
+
+                if (cognitoUser) {
+                    cognitoUser.getSession((err, session) => {
+                        if (err || !session.isValid()) {
+                            this.showView('signInView');
+                        } else {
+                            this.currentSession = session;
+                            this.showView('dashboardView');
+                        }
+                    });
+                } else {
+                    this.showView('signInView');
+                }
+            }
+
+            showView(viewId) {
+                const views = ['signInView', 'verifyView', 'dashboardView'];
+                views.forEach(v => {
+                    const el = document.getElementById(v);
+                    if (el) {
+                        el.classList.toggle('hidden', v !== viewId);
+                    }
+                });
+            }
+        }
+
+        class EmailInput extends HTMLElement {
+            connectedCallback() {
+                this.render();
+                this.attachEventListeners();
+            }
+
+            render() {
+                this.innerHTML = `
+                    <style>
+                        .form-group {
+                            margin-bottom: 20px;
+                        }
+
+                        label {
+                            display: block;
+                            margin-bottom: 8px;
+                            color: #333;
+                            font-weight: 500;
+                            font-size: 14px;
+                        }
+
+                        input {
+                            width: 100%;
+                            padding: 12px 16px;
+                            border: 2px solid #e0e0e0;
+                            border-radius: 8px;
+                            font-size: 16px;
+                            transition: border-color 0.2s;
+                        }
+
+                        input:focus {
+                            outline: none;
+                            border-color: #667eea;
+                        }
+
+                        button {
+                            width: 100%;
+                            padding: 14px;
+                            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                            color: white;
+                            border: none;
+                            border-radius: 8px;
+                            font-size: 16px;
+                            font-weight: 600;
+                            cursor: pointer;
+                            transition: transform 0.2s, box-shadow 0.2s;
+                        }
+
+                        button:hover {
+                            transform: translateY(-2px);
+                            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+                        }
+
+                        button:active {
+                            transform: translateY(0);
+                        }
+
+                        button:disabled {
+                            opacity: 0.6;
+                            cursor: not-allowed;
+                            transform: none;
+                        }
+                    </style>
+                    <div id="alertContainer"></div>
+                    <div class="form-group">
+                        <label for="email">Email Address</label>
+                        <input type="email" id="email" placeholder="your@email.com" required>
+                    </div>
+                    <button id="sendOtpBtn">Send One-Time Code</button>
+                `;
+            }
+
+            attachEventListeners() {
+                const btn = this.querySelector('#sendOtpBtn');
+                const emailInput = this.querySelector('#email');
+
+                btn.addEventListener('click', () => this.sendOTP());
+                emailInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.sendOTP();
+                });
+            }
+
+            showAlert(message, type = 'error') {
+                const container = this.querySelector('#alertContainer');
+                container.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+                setTimeout(() => container.innerHTML = '', 5000);
+            }
+
+            async sendOTP() {
+                const email = this.querySelector('#email').value.trim();
+                const btn = this.querySelector('#sendOtpBtn');
+
+                if (!email || !email.includes('@')) {
+                    this.showAlert('Please enter a valid email address');
+                    return;
+                }
+
+                btn.disabled = true;
+                btn.textContent = 'Sending...';
+
+                try {
+                    const poolData = {
+                        UserPoolId: CONFIG.userPoolId,
+                        ClientId: CONFIG.clientId
+                    };
+                    const userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
+
+                    const userData = {
+                        Username: email,
+                        Pool: userPool
+                    };
+                    const cognitoUser = new AmazonCognitoIdentity.CognitoUser(userData);
+
+                    const authDetails = new AmazonCognitoIdentity.AuthenticationDetails({
+                        Username: email
+                    });
+
+                    cognitoUser.initiateAuth(authDetails, {
+                        onSuccess: (result) => {
+                            console.log('Auth success:', result);
+                        },
+                        onFailure: (err) => {
+                            console.error('Auth error:', err);
+                            this.showAlert(err.message || 'Failed to send code');
+                            btn.disabled = false;
+                            btn.textContent = 'Send One-Time Code';
+                        },
+                        customChallenge: (challengeParameters) => {
+                            // Store user for verification step
+                            window.currentCognitoUser = cognitoUser;
+                            window.currentEmail = email;
+
+                            // Switch to OTP verification view
+                            document.querySelector('auth-component').showView('verifyView');
+                        }
+                    });
+                } catch (error) {
+                    console.error('Send OTP error:', error);
+                    this.showAlert(error.message || 'An error occurred');
+                    btn.disabled = false;
+                    btn.textContent = 'Send One-Time Code';
+                }
+            }
+        }
+
+        class OtpVerify extends HTMLElement {
+            connectedCallback() {
+                this.render();
+                this.attachEventListeners();
+            }
+
+            render() {
+                this.innerHTML = `
+                    <style>
+                        .back-btn {
+                            background: none;
+                            border: none;
+                            color: #667eea;
+                            cursor: pointer;
+                            padding: 0;
+                            margin-bottom: 20px;
+                            font-size: 14px;
+                        }
+
+                        .back-btn:hover {
+                            text-decoration: underline;
+                        }
+
+                        .form-group {
+                            margin-bottom: 20px;
+                        }
+
+                        label {
+                            display: block;
+                            margin-bottom: 8px;
+                            color: #333;
+                            font-weight: 500;
+                            font-size: 14px;
+                        }
+
+                        input {
+                            width: 100%;
+                            padding: 12px 16px;
+                            border: 2px solid #e0e0e0;
+                            border-radius: 8px;
+                            font-size: 16px;
+                            text-align: center;
+                            letter-spacing: 8px;
+                            font-weight: 600;
+                        }
+
+                        input:focus {
+                            outline: none;
+                            border-color: #667eea;
+                        }
+
+                        button {
+                            width: 100%;
+                            padding: 14px;
+                            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                            color: white;
+                            border: none;
+                            border-radius: 8px;
+                            font-size: 16px;
+                            font-weight: 600;
+                            cursor: pointer;
+                            transition: transform 0.2s;
+                        }
+
+                        button:hover {
+                            transform: translateY(-2px);
+                        }
+
+                        button:disabled {
+                            opacity: 0.6;
+                            cursor: not-allowed;
+                        }
+
+                        .info-text {
+                            color: #666;
+                            font-size: 14px;
+                            margin-bottom: 20px;
+                        }
+                    </style>
+                    <button class="back-btn">← Back to email</button>
+                    <div id="alertContainer"></div>
+                    <p class="info-text">Enter the 6-digit code sent to <strong>${window.currentEmail || 'your email'}</strong></p>
+                    <div class="form-group">
+                        <label for="otp">One-Time Code</label>
+                        <input type="text" id="otp" placeholder="000000" maxlength="6" pattern="[0-9]{6}">
+                    </div>
+                    <button id="verifyBtn">Verify & Sign In</button>
+                `;
+            }
+
+            attachEventListeners() {
+                const backBtn = this.querySelector('.back-btn');
+                const verifyBtn = this.querySelector('#verifyBtn');
+                const otpInput = this.querySelector('#otp');
+
+                backBtn.addEventListener('click', () => {
+                    document.querySelector('auth-component').showView('signInView');
+                });
+
+                verifyBtn.addEventListener('click', () => this.verifyOTP());
+                otpInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.verifyOTP();
+                });
+
+                // Auto-format OTP input
+                otpInput.addEventListener('input', (e) => {
+                    e.target.value = e.target.value.replace(/[^0-9]/g, '');
+                });
+            }
+
+            showAlert(message, type = 'error') {
+                const container = this.querySelector('#alertContainer');
+                container.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+                setTimeout(() => container.innerHTML = '', 5000);
+            }
+
+            verifyOTP() {
+                const otp = this.querySelector('#otp').value.trim();
+                const btn = this.querySelector('#verifyBtn');
+
+                if (otp.length !== 6) {
+                    this.showAlert('Please enter a 6-digit code');
+                    return;
+                }
+
+                if (!window.currentCognitoUser) {
+                    this.showAlert('Session expired. Please start over.');
+                    document.querySelector('auth-component').showView('signInView');
+                    return;
+                }
+
+                btn.disabled = true;
+                btn.textContent = 'Verifying...';
+
+                window.currentCognitoUser.sendCustomChallengeAnswer(otp, {
+                    onSuccess: (session) => {
+                        console.log('Verification success:', session);
+                        this.showAlert('Successfully signed in!', 'success');
+                        setTimeout(() => {
+                            document.querySelector('auth-component').showView('dashboardView');
+                        }, 1000);
+                    },
+                    onFailure: (err) => {
+                        console.error('Verification error:', err);
+                        this.showAlert(err.message || 'Invalid code. Please try again.');
+                        btn.disabled = false;
+                        btn.textContent = 'Verify & Sign In';
+                    },
+                    customChallenge: (challengeParameters) => {
+                        this.showAlert('Please try again with a new code');
+                        btn.disabled = false;
+                        btn.textContent = 'Verify & Sign In';
+                    }
+                });
+            }
+        }
+
+        class UserDashboard extends HTMLElement {
+            connectedCallback() {
+                this.render();
+                this.loadUserData();
+                this.attachEventListeners();
+            }
+
+            render() {
+                this.innerHTML = `
+                    <style>
+                        .dashboard {
+                            text-align: center;
+                        }
+
+                        .success-icon {
+                            font-size: 64px;
+                            margin-bottom: 20px;
+                        }
+
+                        h2 {
+                            color: #333;
+                            margin-bottom: 10px;
+                        }
+
+                        .user-email {
+                            color: #667eea;
+                            font-weight: 600;
+                            margin-bottom: 30px;
+                            font-size: 16px;
+                        }
+
+                        .user-info {
+                            background: #f8f9fa;
+                            padding: 20px;
+                            border-radius: 8px;
+                            margin-bottom: 20px;
+                            text-align: left;
+                        }
+
+                        .info-row {
+                            display: flex;
+                            justify-content: space-between;
+                            padding: 8px 0;
+                            border-bottom: 1px solid #e0e0e0;
+                        }
+
+                        .info-row:last-child {
+                            border-bottom: none;
+                        }
+
+                        .info-label {
+                            color: #666;
+                            font-size: 14px;
+                        }
+
+                        .info-value {
+                            color: #333;
+                            font-weight: 500;
+                            font-size: 14px;
+                        }
+
+                        button {
+                            width: 100%;
+                            padding: 14px;
+                            background: white;
+                            color: #667eea;
+                            border: 2px solid #667eea;
+                            border-radius: 8px;
+                            font-size: 16px;
+                            font-weight: 600;
+                            cursor: pointer;
+                            transition: all 0.2s;
+                        }
+
+                        button:hover {
+                            background: #667eea;
+                            color: white;
+                        }
+                    </style>
+                    <div class="dashboard">
+                        <div class="success-icon">✓</div>
+                        <h2>Welcome!</h2>
+                        <p class="user-email" id="userEmail">Loading...</p>
+                        
+                        <div class="user-info" id="userInfo">
+                            <div class="info-row">
+                                <span class="info-label">Status</span>
+                                <span class="info-value">Authenticated</span>
+                            </div>
+                        </div>
+
+                        <button id="signOutBtn">Sign Out</button>
+                    </div>
+                `;
+            }
+
+            loadUserData() {
+                const poolData = {
+                    UserPoolId: CONFIG.userPoolId,
+                    ClientId: CONFIG.clientId
+                };
+                const userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
+                const cognitoUser = userPool.getCurrentUser();
+
+                if (cognitoUser) {
+                    cognitoUser.getSession((err, session) => {
+                        if (!err && session.isValid()) {
+                            cognitoUser.getUserAttributes((err, attributes) => {
+                                if (!err && attributes) {
+                                    const email = attributes.find(attr => attr.Name === 'email');
+                                    if (email) {
+                                        this.querySelector('#userEmail').textContent = email.Value;
+                                    }
+
+                                    const infoHtml = attributes.map(attr => `
+                                        <div class="info-row">
+                                            <span class="info-label">${attr.Name}</span>
+                                            <span class="info-value">${attr.Value}</span>
+                                        </div>
+                                    `).join('');
+
+                                    this.querySelector('#userInfo').innerHTML = infoHtml;
+                                }
+                            });
+                        }
+                    });
+                }
+            }
+
+            attachEventListeners() {
+                const signOutBtn = this.querySelector('#signOutBtn');
+                signOutBtn.addEventListener('click', () => this.signOut());
+            }
+
+            signOut() {
+                const poolData = {
+                    UserPoolId: CONFIG.userPoolId,
+                    ClientId: CONFIG.clientId
+                };
+                const userPool = new AmazonCognitoIdentity.CognitoUserPool(poolData);
+                const cognitoUser = userPool.getCurrentUser();
+
+                if (cognitoUser) {
+                    cognitoUser.signOut();
+                }
+
+                window.currentCognitoUser = null;
+                window.currentEmail = null;
+                document.querySelector('auth-component').showView('signInView');
+            }
+        }
+
+        // Register custom elements
+        customElements.define('auth-component', AuthComponent);
+        customElements.define('email-input', EmailInput);
+        customElements.define('otp-verify', OtpVerify);
+        customElements.define('user-dashboard', UserDashboard);
+    </script>
+</body>
+
+</html>
